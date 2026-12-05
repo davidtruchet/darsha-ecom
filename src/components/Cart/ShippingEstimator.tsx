@@ -116,7 +116,7 @@ export function ShippingEstimator() {
             />
           </label>
           <p className="text-xs text-[#4b5563]">
-            Entrega gratis en las ciudades de Punta del Este y Maldonado. Otras localidades: UES
+            Entrega por $150 en las ciudades de Punta del Este y Maldonado. Otras localidades: UES
             Xpres a domicilio.
           </p>
         </>

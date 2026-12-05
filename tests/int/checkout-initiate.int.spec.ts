@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PayloadRequest } from 'payload'
 import { checkoutInitiate } from '@/endpoints/checkout'
+import { discountedPaymentItems } from '@/lib/checkout/discount'
 
-const gateway = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn() }))
+const gateway = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn(), execute: vi.fn() }))
 vi.mock('@/lib/checkout/mercadopago', () => ({
   checkoutPublicURL: () => 'https://darsha.example',
   preferenceClient: () => ({ create: gateway.create }),
@@ -22,7 +23,7 @@ vi.mock('@/lib/checkout/database', async () => {
     inCheckoutTransaction: async (
       req: PayloadRequest,
       work: (r: PayloadRequest, db: unknown) => Promise<unknown>,
-    ) => work(req, { execute: vi.fn().mockResolvedValue({ rows: [{ id: 1 }] }) }),
+    ) => work(req, { execute: gateway.execute }),
   }
 })
 const body = {
@@ -79,6 +80,7 @@ function makeRequest() {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  gateway.execute.mockReset().mockResolvedValue({ rows: [{ id: 1 }] })
   vi.stubEnv('MERCADO_PAGO_ACCESS_TOKEN', 'test')
   vi.stubEnv('MERCADO_PAGO_WEBHOOK_SECRET', 'test')
   vi.stubEnv('MERCADO_PAGO_COLLECTOR_ID', '123')
@@ -120,6 +122,73 @@ describe('Mercado Pago checkout initiation', () => {
         data: expect.objectContaining({ amount: 224100 }),
       }),
     )
+  })
+  it('applies a normalized code to products and charges the full local delivery fee', async () => {
+    gateway.execute
+      .mockResolvedValueOnce({ rows: [{ id: 1 }] }) // cart lock
+      .mockResolvedValueOnce({ rows: [{ percentage: '10' }] }) // active code lock
+      .mockResolvedValueOnce({ rows: [] }) // no previous redemption
+    const req = makeRequest()
+    req.json = async () => ({
+      ...body,
+      discountCode: ' bienvenida10 ',
+      delivery: { ...body.delivery, department: 'Maldonado', locality: 'Punta del Este' },
+      expectedAmount: 188700,
+    })
+
+    const response = await checkoutInitiate.handler(req)
+
+    expect(response.status).toBe(200)
+    expect(gateway.create.mock.calls[0][0].body.items).toEqual([
+      expect.objectContaining({ quantity: 2, unit_price: 868.5 }),
+      expect.objectContaining({ title: 'Entrega local Darsha', quantity: 1, unit_price: 150 }),
+    ])
+    expect(req.payload.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collection: 'checkout-attempts',
+        data: expect.objectContaining({
+          amount: 188700,
+          snapshot: expect.objectContaining({
+            subtotal: 193000,
+            shipping: 15000,
+            discount: { code: 'BIENVENIDA10', percentage: 10, amount: 19300 },
+          }),
+        }),
+      }),
+    )
+  })
+  it('keeps the exact total when rounded discounts split units across two prices', () => {
+    const items = discountedPaymentItems(
+      [
+        { product: 1, quantity: 3, title: 'Crema', unitPrice: 1005 },
+        { product: 2, quantity: 1, title: 'Jabón', unitPrice: 1210 },
+      ],
+      10,
+    )
+
+    expect(items.map(({ quantity, unit_price }) => [quantity, unit_price])).toEqual([
+      [2, 9.04],
+      [1, 9.05],
+      [1, 10.89],
+    ])
+    expect(
+      items.reduce((sum, item) => sum + item.quantity * Math.round(item.unit_price * 100), 0),
+    ).toBe(3802)
+  })
+  it('rejects a reserved or previously used code before creating an order or payment', async () => {
+    gateway.execute
+      .mockResolvedValueOnce({ rows: [{ id: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ percentage: '10' }] })
+      .mockResolvedValueOnce({ rows: [{ id: 7 }] })
+    const req = makeRequest()
+    req.json = async () => ({ ...body, discountCode: 'BIENVENIDA10' })
+
+    const response = await checkoutInitiate.handler(req)
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining('ya se usó') })
+    expect(req.payload.create).not.toHaveBeenCalled()
+    expect(gateway.create).not.toHaveBeenCalled()
   })
   it('rejects a changed displayed total before reserving stock', async () => {
     const req = makeRequest()

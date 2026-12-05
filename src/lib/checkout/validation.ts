@@ -7,7 +7,7 @@ export function validateCheckoutInput(
   delivery: CheckoutDelivery,
   method: string,
 ) {
-  if (!contact || !delivery || !['mercadopago', 'bank-transfer', 'cash'].includes(method))
+  if (!contact || !delivery || !['mercadopago', 'bank-transfer'].includes(method))
     throw new Error('Completa los datos de la compra.')
   for (const value of [
     contact.name,
@@ -24,8 +24,8 @@ export function validateCheckoutInput(
       throw new Error('Datos de compra inválidos.')
   if (
     contact.name.trim().length < 2 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email) ||
-    contact.email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim()) ||
+    contact.email.trim().length > 254 ||
     !normalizeCheckoutPhone(contact.phone)
   )
     throw new Error('Revisa tu nombre, email y teléfono.')

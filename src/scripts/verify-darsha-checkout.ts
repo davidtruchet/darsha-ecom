@@ -38,7 +38,7 @@ const body = {
     apartment: '',
     notes: '',
   },
-  method: 'cash',
+  method: 'bank-transfer',
 }
 let attemptID: number | undefined
 try {

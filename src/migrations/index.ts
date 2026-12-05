@@ -10,6 +10,7 @@ import * as migration_20261006_165339_darsha_shipping from './20261006_165339_da
 import * as migration_20261006_222330_darsha_checkout from './20261006_222330_darsha_checkout'
 import * as migration_20261006_223720_darsha_pickup_details from './20261006_223720_darsha_pickup_details'
 import * as migration_20261010_230133_darsha_order_emails from './20261010_230133_darsha_order_emails'
+import * as migration_20261205_140618_darsha_discount_codes from './20261205_140618_darsha_discount_codes'
 
 export const migrations = [
   {
@@ -71,5 +72,10 @@ export const migrations = [
     up: migration_20261010_230133_darsha_order_emails.up,
     down: migration_20261010_230133_darsha_order_emails.down,
     name: '20261010_230133_darsha_order_emails',
+  },
+  {
+    up: migration_20261205_140618_darsha_discount_codes.up,
+    down: migration_20261205_140618_darsha_discount_codes.down,
+    name: '20261205_140618_darsha_discount_codes',
   },
 ]

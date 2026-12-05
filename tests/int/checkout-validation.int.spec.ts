@@ -15,12 +15,12 @@ const pickup = {
   notes: '',
 }
 describe('checkout validation and payment authenticity', () => {
-  it('permits cash and bank transfer only for pickup', () => {
-    expect(() => validateCheckoutInput(contact, pickup, 'cash')).not.toThrow()
+  it('rejects new cash checkouts and permits bank transfer only for pickup', () => {
+    expect(() => validateCheckoutInput(contact, pickup, 'cash')).toThrow()
     expect(() => validateCheckoutInput(contact, pickup, 'bank-transfer')).not.toThrow()
-    expect(() => validateCheckoutInput(contact, { ...pickup, method: 'delivery' }, 'cash')).toThrow(
-      'Mercado Pago',
-    )
+    expect(() =>
+      validateCheckoutInput(contact, { ...pickup, method: 'delivery' }, 'bank-transfer'),
+    ).toThrow('Mercado Pago')
   })
   it('requires valid customer details and a complete delivery address', () => {
     expect(() =>

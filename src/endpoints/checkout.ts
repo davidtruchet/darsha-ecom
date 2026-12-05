@@ -1,6 +1,12 @@
 import type { Endpoint, PayloadRequest } from 'payload'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { inCheckoutTransaction, sql } from '@/lib/checkout/database'
+import {
+  calculateDiscount,
+  discountedPaymentItems,
+  isDiscountCode,
+  normalizeDiscountCode,
+} from '@/lib/checkout/discount'
 import { calculateShippingQuote } from '@/utilities/shippingQuote'
 import { validateCheckoutInput } from '@/lib/checkout/validation'
 import type {
@@ -63,6 +69,44 @@ function checkoutResponse(attempt: CheckoutAttempt, token: string) {
   )
 }
 
+function readDiscountCode(value: unknown) {
+  if (value === undefined || value === '') return ''
+  if (typeof value !== 'string' || value.length > 128)
+    throw new Error('El código de descuento no es válido.')
+  const code = normalizeDiscountCode(value)
+  if (!isDiscountCode(code)) throw new Error('El código de descuento no es válido.')
+  return code
+}
+
+export const checkoutDiscount: Endpoint = {
+  path: '/checkout/discount',
+  method: 'post',
+  handler: async (req) => {
+    let code
+    try {
+      code = readDiscountCode((await req.json!())?.code)
+    } catch {
+      return Response.json({ message: 'El código de descuento no es válido.' }, { status: 400 })
+    }
+    const result = await req.payload.find({
+      collection: 'discount-codes',
+      where: { and: [{ code: { equals: code } }, { active: { equals: true } }] },
+      depth: 0,
+      limit: 1,
+    })
+    const discount = result.docs[0]
+    if (!discount)
+      return Response.json(
+        { message: 'El código de descuento no está disponible.' },
+        { status: 404 },
+      )
+    return Response.json(
+      { code: discount.code, percentage: discount.percentage },
+      { headers: { 'Cache-Control': 'no-store' } },
+    )
+  },
+}
+
 export const checkoutInitiate: Endpoint = {
   path: '/checkout/initiate',
   method: 'post',
@@ -73,12 +117,15 @@ export const checkoutInitiate: Endpoint = {
         cartID: number
         requestID: string
         expectedAmount?: number
+        discountCode?: string
         secret?: string
         contact: CheckoutContact
         delivery: CheckoutDelivery
         method: string
       }
       validateCheckoutInput(body.contact, body.delivery, body.method)
+      body.contact.email = body.contact.email.trim()
+      const discountCode = readDiscountCode(body.discountCode)
       if (
         !Number.isSafeInteger(body.cartID) ||
         typeof body.requestID !== 'string' ||
@@ -140,7 +187,8 @@ export const checkoutInitiate: Endpoint = {
                 saved.delivery[key as keyof CheckoutDelivery] !==
                 body.delivery[key as keyof CheckoutDelivery],
             ) ||
-            attempt.method !== body.method
+            attempt.method !== body.method ||
+            (saved.discount?.code || '') !== discountCode
           )
             throw new Error('Ya existe un pedido con otros datos para esta solicitud.')
           if (!['pending', 'initializing', 'paid', 'review'].includes(attempt.state))
@@ -174,6 +222,7 @@ export const checkoutInitiate: Endpoint = {
             contact: body.contact,
             delivery: body.delivery,
             method: body.method,
+            ...(discountCode ? { discountCode } : {}),
           }),
         )
         const active = await req.payload.find({
@@ -252,15 +301,59 @@ export const checkoutInitiate: Endpoint = {
         const shipping = calculateShippingQuote(body.delivery, weighted, settings)
         if (!shipping.available) throw new Error(shipping.message)
         const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
-        const amount = subtotal + shipping.amount
+        if (!Number.isSafeInteger(subtotal)) throw new Error('Total inválido.')
+        let discount: CheckoutSnapshot['discount']
+        if (discountCode) {
+          // Serialize eligibility checks for the same code until the attempt is committed.
+          const codes = await db.execute<{ percentage: string }>(
+            sql`SELECT percentage FROM discount_codes
+                WHERE code = ${discountCode} AND active IS TRUE FOR UPDATE`,
+          )
+          const code = codes.rows[0]
+          if (!code) throw new Error('El código de descuento no está disponible.')
+
+          const used = await db.execute(sql`
+            SELECT attempt.id FROM checkout_attempts AS attempt
+            WHERE attempt.snapshot->'discount'->>'code' = ${discountCode}
+              AND attempt.reservation IN ('held', 'consumed')
+              AND (
+                (attempt.reservation = 'held' AND attempt.state IN ('initializing', 'pending'))
+                OR EXISTS (
+                  SELECT 1 FROM transactions AS payment
+                  WHERE payment.id = attempt.transaction_id
+                    AND payment.status IN ('succeeded', 'refunded')
+                )
+              )
+              AND (
+                attempt.customer_id = ${req.user?.id ?? null}
+                OR lower(trim(attempt.snapshot->'contact'->>'email')) = ${body.contact.email.toLowerCase()}
+              )
+            LIMIT 1
+          `)
+          if (used.rows.length)
+            throw new Error(
+              'El código de descuento ya se usó o está reservado en un pedido pendiente.',
+            )
+
+          const percentage = Number(code.percentage)
+          discount = {
+            code: discountCode,
+            percentage,
+            amount: calculateDiscount(subtotal, percentage),
+          }
+        }
+        const amount = subtotal - (discount?.amount ?? 0) + shipping.amount
         if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Total inválido.')
         if (body.expectedAmount !== undefined && body.expectedAmount !== amount)
-          throw new Error('Los precios o el envío cambiaron. Revisa el carrito antes de confirmar.')
+          throw new Error(
+            'Los precios, el descuento o el envío cambiaron. Revisa el carrito antes de confirmar.',
+          )
         const snapshot: CheckoutSnapshot = {
           contact: body.contact,
           delivery: body.delivery,
           lines,
           subtotal,
+          ...(discount ? { discount } : {}),
           shipping: shipping.amount,
           shippingService: shipping.service,
           currency: 'UYU',
@@ -354,18 +447,15 @@ export const checkoutInitiate: Endpoint = {
         const preference = await preferenceClient().create({
           body: {
             items: [
-              ...snapshot.lines.map((line) => ({
-                id: `${line.product}:${line.variant || ''}`,
-                title: line.title,
-                quantity: line.quantity,
-                unit_price: line.unitPrice / 100,
-                currency_id: 'UYU',
-              })),
+              ...discountedPaymentItems(snapshot.lines, snapshot.discount?.percentage ?? 0),
               ...(snapshot.shipping > 0
                 ? [
                     {
                       id: 'darsha-shipping',
-                      title: 'Envío UES Xpres a domicilio',
+                      title:
+                        snapshot.shippingService === 'darsha-local'
+                          ? 'Entrega local Darsha'
+                          : 'Envío UES Xpres a domicilio',
                       quantity: 1,
                       unit_price: snapshot.shipping / 100,
                       currency_id: 'UYU',
@@ -413,13 +503,16 @@ export const checkoutInitiate: Endpoint = {
         error && typeof error === 'object' && 'status' in error ? Number(error.status) : 400
       return Response.json(
         {
+          retryWithNewRequest:
+            !!createdID ||
+            (error instanceof Error && error.message === 'Este pedido ya no admite reintentos.'),
           message:
             status === 403 || status === 404
               ? 'No pudimos acceder a este carrito.'
               : createdID
                 ? 'No pudimos iniciar Mercado Pago. Intenta nuevamente.'
                 : error instanceof Error &&
-                    /^(Completa|Revisa|Selecciona|Las entregas|Carrito|El carrito|Ya tienes|Tu pago|Cantidad|Producto|Un producto|Los precios|Presentación|Total|No hay stock|Hay productos|El peso|Este pedido|El tarifario)/.test(
+                    /^(Completa|Revisa|Selecciona|Las entregas|Carrito|El carrito|Ya tienes|Tu pago|Cantidad|Producto|Un producto|Los precios|Presentación|Total|No hay stock|Hay productos|El peso|Este pedido|El tarifario|El código de descuento)/.test(
                       error.message,
                     )
                   ? error.message

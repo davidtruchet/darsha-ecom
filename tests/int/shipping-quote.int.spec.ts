@@ -43,7 +43,7 @@ describe('Uruguay shipping quotes', () => {
     ).toMatchObject({ amount: 31100 })
   })
   it.each(['Punta del Este', '  MALDONADO  '])(
-    'keeps %s local delivery free without weights',
+    'charges $150 for %s without weights',
     (locality) => {
       expect(
         calculateShippingQuote(
@@ -51,10 +51,10 @@ describe('Uruguay shipping quotes', () => {
           [{ product: {}, quantity: 1 }],
           {},
         ),
-      ).toMatchObject({ amount: 0, service: 'darsha-local' })
+      ).toMatchObject({ amount: 15000, service: 'darsha-local' })
     },
   )
-  it('does not make all of the Maldonado department free', () => {
+  it('uses UES outside the two local delivery cities', () => {
     expect(
       calculateShippingQuote(
         { ...destination, department: 'Maldonado', locality: 'Piriápolis' },
