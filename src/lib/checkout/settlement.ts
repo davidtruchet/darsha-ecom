@@ -104,9 +104,12 @@ export async function completeAttempt(req: PayloadRequest, attemptID: number, pa
       }
       return attempt
     }
+    if (
+      !paymentID &&
+      (attempt.reservation !== 'held' || new Date(attempt.expiresAt).getTime() <= Date.now())
+    )
+      throw new Error('La reserva venció. Verifica el pedido antes de confirmar el pago.')
     if (attempt.reservation !== 'held') {
-      if (!paymentID)
-        throw new Error('La reserva venció. Verifica el pedido antes de confirmar el pago.')
       return request.payload.update({
         collection: 'checkout-attempts',
         id: attempt.id,

@@ -78,6 +78,7 @@ export interface Config {
     brands: Brand;
     media: Media;
     'checkout-attempts': CheckoutAttempt;
+    'discount-codes': DiscountCode;
     'order-emails': OrderEmail;
     forms: Form;
     'form-submissions': FormSubmission;
@@ -114,6 +115,7 @@ export interface Config {
     brands: BrandsSelect<false> | BrandsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     'checkout-attempts': CheckoutAttemptsSelect<false> | CheckoutAttemptsSelect<true>;
+    'discount-codes': DiscountCodesSelect<false> | DiscountCodesSelect<true>;
     'order-emails': OrderEmailsSelect<false> | OrderEmailsSelect<true>;
     forms: FormsSelect<false> | FormsSelect<true>;
     'form-submissions': FormSubmissionsSelect<false> | FormSubmissionsSelect<true>;
@@ -1261,6 +1263,21 @@ export interface CheckoutAttempt {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "discount-codes".
+ */
+export interface DiscountCode {
+  id: number;
+  /**
+   * El código queda fijo después de crearlo.
+   */
+  code: string;
+  percentage: number;
+  active?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "order-emails".
  */
 export interface OrderEmail {
@@ -1349,6 +1366,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'checkout-attempts';
         value: number | CheckoutAttempt;
+      } | null)
+    | ({
+        relationTo: 'discount-codes';
+        value: number | DiscountCode;
       } | null)
     | ({
         relationTo: 'order-emails';
@@ -1839,6 +1860,17 @@ export interface CheckoutAttemptsSelect<T extends boolean = true> {
   paymentID?: T;
   expiresAt?: T;
   manualPaymentReceived?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "discount-codes_select".
+ */
+export interface DiscountCodesSelect<T extends boolean = true> {
+  code?: T;
+  percentage?: T;
+  active?: T;
   updatedAt?: T;
   createdAt?: T;
 }

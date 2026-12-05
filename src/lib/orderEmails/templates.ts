@@ -98,6 +98,9 @@ export function renderOrderEmail(
   const items = snapshot.lines.map(
     (line) => `${line.title} × ${line.quantity} — ${formatUYU(line.unitPrice * line.quantity)}`,
   )
+  const discount = snapshot.discount
+    ? `Descuento (${snapshot.discount.code}): −${formatUYU(snapshot.discount.amount)}`
+    : null
   const text = [
     subject,
     message,
@@ -105,6 +108,7 @@ export function renderOrderEmail(
     ...details,
     ...items,
     `Subtotal: ${formatUYU(snapshot.subtotal)}`,
+    ...(discount ? [discount] : []),
     `Envío: ${formatUYU(snapshot.shipping)}`,
     `Total del pedido: ${formatUYU(order.amount || 0)}`,
     'Importes en pesos uruguayos.',
@@ -116,6 +120,6 @@ export function renderOrderEmail(
         `<tr><td style="padding:12px 0;border-bottom:1px solid #D1C7C0">${escape(line.title)}<br><small>Cantidad: ${line.quantity}</small></td><td style="padding:12px 0;text-align:right;white-space:nowrap;border-bottom:1px solid #D1C7C0">${escape(formatUYU(line.unitPrice * line.quantity))}</td></tr>`,
     )
     .join('')
-  const html = `<html lang="es"><body style="margin:0;background:#CEC3BA;color:#3D393A;font-family:Arial,sans-serif"><table role="presentation" width="100%"><tr><td style="padding:24px"><div style="max-width:600px;margin:auto;background:#E8E3DD;padding:28px"><p style="letter-spacing:2px">ESPACIO DARSHA</p><h1 style="font-family:Georgia,serif;font-weight:normal">${escape(titles[event])}</h1><p>Pedido #${order.id}</p><p>${escape(message)}</p><p>${escape(snapshot.contact.name)}</p>${details.map((detail) => `<p>${escape(detail)}</p>`).join('')}<table width="100%" style="border-collapse:collapse">${rows}</table><p>Subtotal: ${escape(formatUYU(snapshot.subtotal))}</p><p>Envío: ${escape(formatUYU(snapshot.shipping))}</p><p style="font-size:22px"><strong>Total del pedido: ${escape(formatUYU(order.amount || 0))}</strong></p><small>Importes en pesos uruguayos.</small><p>Puedes responder a este correo para contactar a Darsha.</p></div></td></tr></table></body></html>`
+  const html = `<html lang="es"><body style="margin:0;background:#CEC3BA;color:#3D393A;font-family:Arial,sans-serif"><table role="presentation" width="100%"><tr><td style="padding:24px"><div style="max-width:600px;margin:auto;background:#E8E3DD;padding:28px"><p style="letter-spacing:2px">ESPACIO DARSHA</p><h1 style="font-family:Georgia,serif;font-weight:normal">${escape(titles[event])}</h1><p>Pedido #${order.id}</p><p>${escape(message)}</p><p>${escape(snapshot.contact.name)}</p>${details.map((detail) => `<p>${escape(detail)}</p>`).join('')}<table width="100%" style="border-collapse:collapse">${rows}</table><p>Subtotal: ${escape(formatUYU(snapshot.subtotal))}</p>${discount ? `<p>${escape(discount)}</p>` : ''}<p>Envío: ${escape(formatUYU(snapshot.shipping))}</p><p style="font-size:22px"><strong>Total del pedido: ${escape(formatUYU(order.amount || 0))}</strong></p><small>Importes en pesos uruguayos.</small><p>Puedes responder a este correo para contactar a Darsha.</p></div></td></tr></table></body></html>`
   return { subject, text, html }
 }

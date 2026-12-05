@@ -36,7 +36,7 @@ describe('Uruguay and Argentina checkout phones', () => {
         validateCheckoutInput(
           { name: 'Cliente', email: 'cliente@example.com', phone },
           delivery,
-          'cash',
+          'bank-transfer',
         ),
       ).toThrow()
     }

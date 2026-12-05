@@ -19,6 +19,7 @@ import { fileURLToPath } from 'url'
 import { OrderEmails } from '@/collections/OrderEmails'
 import { OrderEmailSettings } from '@/globals/OrderEmailSettings'
 import { orderEmailsGet, orderEmailsPost } from './endpoints/orderEmails'
+import { DiscountCodes } from '@/collections/DiscountCodes'
 import { CheckoutAttempts } from '@/collections/CheckoutAttempts'
 import { Brands } from '@/collections/Brands'
 import { Categories } from '@/collections/Categories'
@@ -30,6 +31,7 @@ import { Header } from '@/globals/Header'
 import { Shipping } from '@/globals/Shipping'
 import { plugins } from './plugins'
 import {
+  checkoutDiscount,
   checkoutInitiate,
   checkoutStatus,
   checkoutWebhook,
@@ -57,7 +59,16 @@ export default buildConfig({
     },
     user: Users.slug,
   },
-  collections: [Users, Pages, Categories, Brands, Media, CheckoutAttempts, OrderEmails],
+  collections: [
+    Users,
+    Pages,
+    Categories,
+    Brands,
+    Media,
+    CheckoutAttempts,
+    DiscountCodes,
+    OrderEmails,
+  ],
   db: vercelPostgresAdapter({
     push: false,
     pool: {
@@ -104,6 +115,7 @@ export default buildConfig({
     orderEmailsGet,
     orderEmailsPost,
     shippingQuoteEndpoint,
+    checkoutDiscount,
     checkoutInitiate,
     checkoutStatus,
     checkoutWebhook,

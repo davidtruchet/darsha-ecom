@@ -12,6 +12,7 @@ import {
 import { uruguayDepartments, type ShippingQuote } from '@/utilities/shippingQuote'
 import { summarizeCart } from '@/utilities/cartSummary'
 import { formatUYU } from '@/lib/currencies'
+import { calculateDiscount } from '@/lib/checkout/discount'
 import type { CheckoutContact, CheckoutDelivery } from '@/lib/checkout/types'
 
 export function CheckoutPage({
@@ -29,12 +30,15 @@ export function CheckoutPage({
   const [payment, setPayment] = useState('mercadopago')
   const [quote, setQuote] = useState<{ key: string; result: ShippingQuote } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [discountInput, setDiscountInput] = useState('')
+  const [discount, setDiscount] = useState<{ code: string; percentage: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const phoneInput = useRef<HTMLInputElement>(null)
   const request = useRef<{ key: string; id: string } | null>(null)
   const { subtotal, incomplete, lines } = summarizeCart(cart?.items || [])
   const key = JSON.stringify([cart?.updatedAt, cart?.items, destination])
   const shipping = quote?.key === key ? quote.result : null
+  const discountAmount = discount ? calculateDiscount(subtotal, discount.percentage) : 0
   const method = destination.method === 'delivery' ? 'mercadopago' : payment
   const delivery: CheckoutDelivery = { ...destination, ...address }
   const field = 'mt-1 w-full rounded-sm border border-[#3D393A]/30 bg-[#fafaf9] p-3'
@@ -52,7 +56,10 @@ export function CheckoutPage({
       body: JSON.stringify({ cartID: cart?.id, secret, ...extra }),
     })
     const body = await response.json()
-    if (!response.ok) throw new Error(body.message || 'No pudimos procesar la solicitud.')
+    if (!response.ok) {
+      if (body.retryWithNewRequest) request.current = null
+      throw new Error(body.message || 'No pudimos procesar la solicitud.')
+    }
     return body
   }
   async function estimate() {
@@ -66,6 +73,17 @@ export function CheckoutPage({
       setBusy(false)
     }
   }
+  async function applyDiscount() {
+    setBusy(true)
+    setError(null)
+    try {
+      setDiscount(await post('/api/checkout/discount', { code: discountInput }))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No pudimos comprobar el código.')
+    } finally {
+      setBusy(false)
+    }
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setBusy(true)
@@ -74,7 +92,7 @@ export function CheckoutPage({
       const phone = normalizeCheckoutPhone(contact.phone, phoneCountry)
       if (!phone) throw new Error('Ingresa un teléfono válido de Uruguay o Argentina.')
       const normalizedContact = { ...contact, phone }
-      const requestKey = JSON.stringify([key, normalizedContact, delivery, method])
+      const requestKey = JSON.stringify([key, normalizedContact, delivery, method, discount?.code])
       if (request.current?.key !== requestKey)
         request.current = { key: requestKey, id: crypto.randomUUID() }
       const result = await post('/api/checkout/initiate', {
@@ -82,7 +100,10 @@ export function CheckoutPage({
         delivery,
         method,
         requestID: request.current.id,
-        expectedAmount: shipping?.available ? subtotal + shipping.amount : undefined,
+        discountCode: discount?.code,
+        expectedAmount: shipping?.available
+          ? subtotal - discountAmount + shipping.amount
+          : undefined,
       })
       if (!result.redirectURL) throw new Error('No recibimos la dirección de pago.')
       const target = new URL(result.redirectURL, window.location.origin)
@@ -336,8 +357,8 @@ export function CheckoutPage({
                     />
                   </label>
                   <p className="text-sm">
-                    Entrega gratis en Punta del Este y Maldonado. En otras localidades enviamos por
-                    UES Xpres.
+                    Entrega por $150 en Punta del Este y Maldonado. En otras localidades enviamos
+                    por UES Xpres.
                   </p>
                 </>
               )}
@@ -380,17 +401,6 @@ export function CheckoutPage({
                     />
                     Transferencia bancaria antes del retiro
                   </label>
-                  <label className="flex gap-2 text-sm" htmlFor="checkout-payment-cash">
-                    <input
-                      type="radio"
-                      name="payment"
-                      value="cash"
-                      id="checkout-payment-cash"
-                      checked={method === 'cash'}
-                      onChange={() => setPayment('cash')}
-                    />
-                    Efectivo al retirar
-                  </label>
                 </>
               )}
               <p className="text-sm text-[#4b5563]">
@@ -417,10 +427,77 @@ export function CheckoutPage({
                 </li>
               ))}
             </ul>
+            <fieldset disabled={busy} className="space-y-2">
+              <legend className="sr-only">Descuento</legend>
+              {discount ? (
+                <p className="text-sm">Código de descuento</p>
+              ) : (
+                <label htmlFor="checkout-discount" className="block text-sm">
+                  Código de descuento
+                </label>
+              )}
+              {discount ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                  aria-live="polite"
+                >
+                  <span>
+                    {discount.code} · {discount.percentage}%
+                  </span>
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      setDiscount(null)
+                      setDiscountInput('')
+                      setError(null)
+                    }}
+                  >
+                    Quitar código
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    id="checkout-discount"
+                    name="discount-code"
+                    value={discountInput}
+                    onChange={(event) => setDiscountInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter') return
+                      event.preventDefault()
+                      if (discountInput.trim()) void applyDiscount()
+                    }}
+                    autoComplete="off"
+                    maxLength={128}
+                    className="min-w-0 flex-1 rounded-sm border border-[#3D393A]/30 bg-[#fafaf9] p-2"
+                  />
+                  <button
+                    type="button"
+                    disabled={!discountInput.trim()}
+                    onClick={applyDiscount}
+                    className="border border-[#3D393A] px-3 py-2 text-sm disabled:opacity-40"
+                  >
+                    Aplicar
+                  </button>
+                </div>
+              )}
+            </fieldset>
             <div className="flex justify-between">
               <span>Subtotal</span>
               <span>{formatUYU(subtotal)}</span>
             </div>
+            {discount && (
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <span>Descuento estimado</span>
+                  <span>−{formatUYU(discountAmount)}</span>
+                </div>
+                <p className="text-xs text-[#4b5563]">
+                  Comprobamos si puedes usar este código al confirmar el pedido.
+                </p>
+              </div>
+            )}
             <div className="flex justify-between gap-3">
               <span>Envío</span>
               <span>
@@ -436,8 +513,8 @@ export function CheckoutPage({
             )}
             {shipping?.available && (
               <div className="flex justify-between border-t border-[#D1C7C0] pt-4 text-lg">
-                <span>Total UYU</span>
-                <strong>{formatUYU(subtotal + shipping.amount)}</strong>
+                <span>{discount ? 'Total estimado UYU' : 'Total UYU'}</span>
+                <strong>{formatUYU(subtotal - discountAmount + shipping.amount)}</strong>
               </div>
             )}
             {error && (
@@ -451,6 +528,7 @@ export function CheckoutPage({
                 busy ||
                 isLoading ||
                 incomplete ||
+                (!discount && !!discountInput.trim()) ||
                 !shipping?.available ||
                 lines.some((line) => !!line.warning)
               }
@@ -463,7 +541,7 @@ export function CheckoutPage({
                   : 'Confirmar pedido'}
             </button>
             <p className="text-xs text-[#4b5563]">
-              El precio, el stock y el envío se verifican antes de confirmar.
+              Verificamos el precio, el stock y el envío al confirmar.
             </p>
           </aside>
         </form>

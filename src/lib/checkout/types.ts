@@ -21,6 +21,7 @@ export type CheckoutSnapshot = {
   delivery: CheckoutDelivery
   lines: CheckoutLine[]
   subtotal: number
+  discount?: { code: string; percentage: number; amount: number }
   shipping: number
   shippingService: string
   currency: 'UYU'

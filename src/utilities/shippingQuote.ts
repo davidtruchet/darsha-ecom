@@ -63,7 +63,7 @@ export function calculateShippingQuote(
     .replace(/\s+/g, ' ')
     .toLowerCase()
   if (destination.department === 'Maldonado' && ['punta del este', 'maldonado'].includes(locality))
-    return { available: true, amount: 0, currency: 'UYU', service: 'darsha-local' }
+    return { available: true, amount: 15000, currency: 'UYU', service: 'darsha-local' }
   const rates = [...(settings.rates || [])].sort((a, b) => a.maxWeightGrams - b.maxWeightGrams)
   if (
     !rates.length ||

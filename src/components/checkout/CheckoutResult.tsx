@@ -208,9 +208,17 @@ export function CheckoutResult() {
               <div className="flex justify-between gap-6 text-sm">
                 <dt>Subtotal</dt>
                 <dd className="whitespace-nowrap tabular-nums">
-                  {formatUYU(result.amount - result.snapshot.shipping)}
+                  {formatUYU(result.snapshot.subtotal ?? result.amount - result.snapshot.shipping)}
                 </dd>
               </div>
+              {result.snapshot.discount && (
+                <div className="flex justify-between gap-6 text-sm">
+                  <dt>Descuento ({result.snapshot.discount.code})</dt>
+                  <dd className="whitespace-nowrap tabular-nums">
+                    −{formatUYU(result.snapshot.discount.amount)}
+                  </dd>
+                </div>
+              )}
               <div className="flex justify-between gap-6 text-sm">
                 <dt>Envío</dt>
                 <dd className="whitespace-nowrap tabular-nums">
